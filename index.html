@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Red-Packet Preflight — check before you send</title>
+<meta name="description" content="Before you send a Primus social red packet, check the recipient identity, exact amount and chain. Catches silent traps that lock funds or shrink amounts.">
+<style>
+:root{--violet:#6d28d9;--violet2:#4c1d95;--mint:#2ee6a8;--bg:#0f0a1f;--card:#1b1233;--line:#34265c;--text:#f3efff;--muted:#b9aede;--err:#ff6b81;--warn:#ffc24b;--ok:#2ee6a8}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(1000px 500px at 80% -10%,#3b1d7a 0,transparent 60%),var(--bg);color:var(--text);min-height:100vh}
+.wrap{max-width:760px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:clamp(28px,6vw,42px);margin:8px 0 6px;line-height:1.1}
+h1 .accent{color:var(--mint)}
+.sub{color:var(--muted);font-size:17px;line-height:1.55;margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px}
+label{display:block;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+label:first-child{margin-top:0}
+select,input{width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:#120a28;color:var(--text);font-size:17px}
+select:focus,input:focus{outline:2px solid var(--mint);border-color:transparent}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:560px){.row{grid-template-columns:1fr}}
+.hint{font-size:13px;color:var(--muted);margin-top:5px}
+#verdict{border-radius:18px;padding:20px;font-size:20px;font-weight:700;display:none}
+#verdict.safe{display:block;background:rgba(46,230,168,.12);border:1px solid var(--ok)}
+#verdict.fix{display:block;background:rgba(255,107,129,.12);border:1px solid var(--err)}
+#verdict small{display:block;font-weight:400;font-size:15px;color:var(--muted);margin-top:6px;line-height:1.5}
+.fact{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px dashed var(--line);font-size:16px}
+.fact:last-child{border-bottom:none}.fact b{text-align:right;word-break:break-all}
+.fact span{color:var(--muted)}
+.msg{border-radius:12px;padding:13px 15px;margin-top:10px;line-height:1.55;font-size:15.5px}
+.msg.error{background:rgba(255,107,129,.13);border:1px solid rgba(255,107,129,.5)}
+.msg.warn{background:rgba(255,194,75,.11);border:1px solid rgba(255,194,75,.45)}
+.msg.info{background:rgba(46,230,168,.09);border:1px solid rgba(46,230,168,.35)}
+h2{font-size:19px;margin:26px 0 10px}
+p.body{color:var(--muted);line-height:1.65}
+pre{background:#0a0618;border:1px solid var(--line);border-radius:14px;padding:16px;overflow-x:auto;font-size:13.5px;line-height:1.55}
+button{background:var(--violet);color:#fff;border:none;border-radius:12px;padding:11px 18px;font-size:15px;font-weight:600;cursor:pointer}
+button:hover{background:var(--violet2)}
+footer{color:var(--muted);font-size:13.5px;line-height:1.6;margin-top:30px}
+a{color:var(--mint)}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div style="font-size:34px">🧧</div>
+  <h1>Check before<br>you <span class="accent">send.</span></h1>
+  <p class="sub">Sending a Primus social red packet? Some mistakes don't error — they silently lock your money under a name nobody can claim, or shrink the amount. Run this 10-second preflight first. Everything happens in your browser; nothing is sent anywhere.</p>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label for="platform">Platform (type it exactly as you would in the app)</label>
+        <input id="platform" value="X" autocomplete="off" spellcheck="false">
+        <div class="hint">Supported: x, tiktok, google account, xiaohongshu</div>
+      </div>
+      <div>
+        <label for="handle">Recipient handle</label>
+        <input id="handle" value="@alice" autocomplete="off" spellcheck="false">
+        <div class="hint">Exactly as you'd type it when sending</div>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="amount">Amount</label>
+        <input id="amount" value="1.999" inputmode="decimal" autocomplete="off">
+      </div>
+      <div>
+        <label for="decimals">Token decimals</label>
+        <input id="decimals" value="6" inputmode="numeric" autocomplete="off">
+        <div class="hint">USDC/USDT = 6 · most others = 18 · SOL = 9</div>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="network">Network</label>
+        <select id="network">
+          <option value="evm">EVM chain</option>
+          <option value="solana">Solana</option>
+        </select>
+      </div>
+      <div id="evmChainWrap">
+        <label for="chainId">Chain</label>
+        <select id="chainId"></select>
+      </div>
+      <div id="solanaWrap" class="hidden">
+        <label for="cluster">You intend to send on</label>
+        <select id="cluster"><option value="mainnet">Solana mainnet (real money)</option><option value="devnet">Solana devnet (test)</option></select>
+        <label for="walletCluster">Your wallet is connected to</label>
+        <select id="walletCluster"><option value="mainnet">Solana mainnet</option><option value="devnet">Solana devnet</option></select>
+      </div>
+    </div>
+  </div>
+
+  <div id="verdict"></div>
+  <div class="card" id="facts"></div>
+  <div id="messages"></div>
+
+  <h2>For developers</h2>
+  <p class="body">The safe way to call the SDK with the values above:</p>
+  <pre id="snippet"></pre>
+  <button id="copyBtn" type="button">Copy snippet</button>
+
+  <h2>Why this exists</h2>
+  <p class="body">Auditing <a href="https://github.com/primus-labs/fund-js-sdk">primus-labs/fund-js-sdk</a> turned up three silent traps: an identity stored as <code>("x", "@alice")</code> that no claim can ever match, Solana amounts truncated or zeroed without an error, and a Solana cluster that is never checked against your wallet. This tool mirrors the SDK's actual logic so you can see what will really happen before money moves.</p>
+
+  <footer>Unofficial community tool. Not affiliated with Primus Labs. Always double-check the recipient, amount and network in your wallet before confirming.</footer>
+</div>
+<script src="logic.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const chainSel = $("chainId");
+Object.entries(EVM_CHAINS).forEach(([id, name]) => {
+  const o = document.createElement("option");
+  o.value = id; o.textContent = `${name} (${id})`;
+  if (id === "8453") o.selected = true;
+  chainSel.appendChild(o);
+});
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function run(){
+  const network = $("network").value;
+  $("evmChainWrap").classList.toggle("hidden", network !== "evm");
+  $("solanaWrap").classList.toggle("hidden", network !== "solana");
+  const r = preflight({
+    platform: $("platform").value, handle: $("handle").value,
+    amount: $("amount").value, decimals: $("decimals").value,
+    network, chainId: network === "solana" ? $("cluster").value : chainSel.value,
+    walletCluster: $("walletCluster").value,
+  });
+  const v = $("verdict");
+  v.className = r.verdict;
+  v.innerHTML = r.verdict === "safe"
+    ? `✅ Safe to send<small>Identity, amount and network all check out. Still confirm them in your wallet before signing.</small>`
+    : `⚠️ Fix this first<small>One or more problems below would lock, shrink or misdirect your money — silently.</small>`;
+  $("facts").innerHTML = `
+    <div class="fact"><span>Stored identity</span><b>(${esc(r.identity.platform)}, "${esc(r.identity.storedHandle)}")</b></div>
+    <div class="fact"><span>Claim will look up</span><b>(${esc(r.identity.platform)}, "${esc(r.identity.claimHandle)}")</b></div>
+    <div class="fact"><span>Recipient actually gets</span><b>${r.amount.baseUnits !== undefined ? esc(r.amount.humanAmount) + " (" + esc(r.amount.baseUnits) + " base units)" : "—"}</b></div>
+    <div class="fact"><span>Network</span><b>${esc(r.chain.label)}</b></div>`;
+  $("messages").innerHTML = r.warnings.map(w =>
+    `<div class="msg ${w.level}">${w.level==="error"?"🛑":w.level==="warn"?"⚠️":"ℹ️"} ${esc(w.message)}</div>`).join("");
+  $("snippet").textContent =
+`// Safe values — platform lowercase, handle without "@"
+await primusFund.fund({
+  tokenInfo: { tokenType: 2, tokenAddress: "0x…", decimals: ${$("decimals").value || 6} },
+  recipientInfos: [{
+    socialPlatform: "${r.identity.platform}",
+    userIdentifier: "${r.identity.claimHandle}",
+    tokenAmount: "${r.amount.humanAmount ?? $("amount").value}",
+  }],
+});`;
+}
+document.querySelectorAll("input,select").forEach(el => el.addEventListener("input", run));
+$("copyBtn").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("snippet").textContent);
+  $("copyBtn").textContent = "Copied ✓";
+  setTimeout(() => $("copyBtn").textContent = "Copy snippet", 1500);
+});
+run();
+</script>
+</body>
+</html>
